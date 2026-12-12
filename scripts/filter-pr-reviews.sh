@@ -65,6 +65,14 @@ is_org_member() {
   return 1
 }
 
+# One field of the JSON record the markdown loops are on, as text. A review or
+# comment is read as a whole JSON object and never split on '|' or on newlines:
+# its body is written by whoever commented, and a body line shaped like a record
+# must not become one.
+record_field() {
+  printf '%s\n' "$record" | jq -r "$1"
+}
+
 # Fetch PR data with error handling
 PR_DATA=$(gh api "repos/$PR_REPO/pulls/$PR_NUMBER" 2>&1)
 
@@ -277,7 +285,13 @@ else
     echo "No reviews yet."
     echo ""
   else
-    echo "$REVIEWS" | jq -r '.[] | "\(.user.login)|\(.state)|\(.submitted_at)|\(.body)"' | while IFS='|' read -r username state submitted_at body; do
+    # One compact JSON object per line (jq -c escapes newlines inside strings), so
+    # a body of several lines, or one containing '|', is still a single record.
+    echo "$REVIEWS" | jq -c '.[]' | while IFS= read -r record; do
+      username=$(record_field '.user.login')
+      state=$(record_field '.state')
+      submitted_at=$(record_field '.submitted_at')
+      body=$(record_field '.body // ""')
       if is_org_member "$username"; then
         echo "### @$username (Brave org member) - $state - $submitted_at"
         echo ""
@@ -302,7 +316,11 @@ else
     echo "No review comments."
     echo ""
   else
-    echo "$REVIEW_COMMENTS" | jq -r '.[] | "\(.user.login)|\(.path)|\(.created_at)|\(.body)"' | while IFS='|' read -r username path created_at body; do
+    echo "$REVIEW_COMMENTS" | jq -c '.[]' | while IFS= read -r record; do
+      username=$(record_field '.user.login')
+      path=$(record_field '.path')
+      created_at=$(record_field '.created_at')
+      body=$(record_field '.body // ""')
       if is_org_member "$username"; then
         echo "### @$username (Brave org member) - $created_at"
         echo "**File:** $path"
@@ -327,7 +345,10 @@ else
     echo "No discussion comments."
     echo ""
   else
-    echo "$ISSUE_COMMENTS" | jq -r '.[] | "\(.user.login)|\(.created_at)|\(.body)"' | while IFS='|' read -r username created_at body; do
+    echo "$ISSUE_COMMENTS" | jq -c '.[]' | while IFS= read -r record; do
+      username=$(record_field '.user.login')
+      created_at=$(record_field '.created_at')
+      body=$(record_field '.body // ""')
       if is_org_member "$username"; then
         echo "### @$username (Brave org member) - $created_at"
         echo ""
